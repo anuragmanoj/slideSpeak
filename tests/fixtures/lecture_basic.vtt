@@ -7,6 +7,7 @@ Raft consensus elects a leader using quorum heartbeats.
 Once elected the leader replicates log entries to the state machine.
 
 NOTE overlap cue allowed
+
 00:07.500 --> 00:11.500
 Commit index advances once a majority stores the entry.
 
