@@ -36,9 +36,17 @@ def _dense_cosine_nonneg(a: dict[str, Any], b: dict[str, Any]) -> float:
     vb = b["values"]
     if a["model_id"] != b["model_id"] or len(va) != len(vb):
         raise ValueError("embedding mismatch")
-    dot = sum(x * y for x, y in zip(va, vb))
-    na = math.sqrt(sum(x * x for x in va))
-    nb = math.sqrt(sum(y * y for y in vb))
+    if not va or any(not math.isfinite(x) for x in va) or any(not math.isfinite(y) for y in vb):
+        raise ValueError("embedding values must be nonempty and finite")
+    scale_a = max(abs(x) for x in va)
+    scale_b = max(abs(y) for y in vb)
+    if scale_a == 0.0 or scale_b == 0.0:
+        return 0.0
+    sa = [x / scale_a for x in va]
+    sb = [y / scale_b for y in vb]
+    dot = sum(x * y for x, y in zip(sa, sb))
+    na = math.sqrt(sum(x * x for x in sa))
+    nb = math.sqrt(sum(y * y for y in sb))
     if na == 0.0 or nb == 0.0:
         return 0.0
     return max(0.0, min(1.0, dot / (na * nb)))
@@ -90,6 +98,8 @@ def build_similarity_matrix(
 def exhaustive_dtw(
     sim_matrix: list[list[float]], lambda_stay: float, lambda_skip: float
 ) -> tuple[list[int], float]:
+    if not sim_matrix or not sim_matrix[0]:
+        raise ValueError("similarity matrix must have non-empty cues and slides")
     m = len(sim_matrix)
     n = len(sim_matrix[0])
     dp = [[math.inf] * n for _ in range(m)]
@@ -134,6 +144,8 @@ def align_request(payload: dict[str, Any]) -> dict[str, Any]:
     slides = payload["slides"]
     cues = payload["cues"]
     policy = payload.get("policy", {})
+    if policy.get("band_width") is not None:
+        raise ValueError("unrestricted exact baseline does not support band_width")
     lambda_stay = float(policy.get("lambda_stay", 0.15))
     lambda_skip = float(policy.get("lambda_skip", 0.25))
     alpha = float(policy.get("alpha", 0.5))
