@@ -1,0 +1,22 @@
+[package]
+name = "slidespeak"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Offline deterministic slide-to-transcript alignment and PDF annotation tool"
+license = "MIT"
+repository = "https://github.com/anuragmanoj/slideSpeak"
+
+[lib]
+name = "slidespeak"
+path = "src/lib.rs"
+
+[[bin]]
+name = "slidespeak"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
