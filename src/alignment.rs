@@ -249,10 +249,11 @@ pub fn compute_prefix_dp_table(
         curr.fill(f64::INFINITY);
 
         let mut best_prefix_val = f64::INFINITY;
-        let mut best_prefix_k = PREDECESSOR_NONE;
+        let mut ambiguous_ks: Vec<usize> = Vec::new();
 
         for (j, &sim) in sim_row.iter().enumerate().take(hi + 1) {
             // Advance prefix minimum over k <= j - 2 using g(k) = F(i-1, k) - k * lambda_skip.
+            // Keep near-tied candidates so subtraction drift cannot reorder equal skip costs.
             if j >= 2 {
                 let k = j - 2;
                 if prev[k].is_finite() {
@@ -260,9 +261,26 @@ pub fn compute_prefix_dp_table(
                     if !g_k.is_finite() {
                         return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
                     }
-                    if g_k < best_prefix_val {
+                    let base_scale = if best_prefix_val.is_finite() {
+                        best_prefix_val.abs()
+                    } else {
+                        0.0
+                    };
+                    let scale = 1.0
+                        + prev[k]
+                            .abs()
+                            .max(((k as f64) * policy.lambda_skip).abs())
+                            .max(base_scale);
+                    let tol = 64.0 * f64::EPSILON * scale;
+                    if ambiguous_ks.is_empty() || g_k < best_prefix_val - tol {
                         best_prefix_val = g_k;
-                        best_prefix_k = k;
+                        ambiguous_ks.clear();
+                        ambiguous_ks.push(k);
+                    } else if g_k <= best_prefix_val + tol {
+                        if g_k < best_prefix_val {
+                            best_prefix_val = g_k;
+                        }
+                        ambiguous_ks.push(k);
                     }
                 }
             }
@@ -295,16 +313,17 @@ pub fn compute_prefix_dp_table(
                     best_pred = j - 1;
                 }
             }
-            // Skip: best predecessor k < j - 1 (re-evaluate directly to avoid drift)
-            if j >= 2 && best_prefix_k != PREDECESSOR_NONE {
-                let cand =
-                    prev[best_prefix_k] + ((j - best_prefix_k - 1) as f64) * policy.lambda_skip;
-                if !cand.is_finite() {
-                    return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
-                }
-                if cand < best_cost {
-                    best_cost = cand;
-                    best_pred = best_prefix_k;
+            // Skip: re-evaluate near-tied prefix minima directly to preserve lowest predecessor k.
+            if j >= 2 {
+                for &k in &ambiguous_ks {
+                    let cand = prev[k] + ((j - k - 1) as f64) * policy.lambda_skip;
+                    if !cand.is_finite() {
+                        return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                    }
+                    if cand < best_cost {
+                        best_cost = cand;
+                        best_pred = k;
+                    }
                 }
             }
 
