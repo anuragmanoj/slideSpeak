@@ -7,7 +7,8 @@ pub mod transcript;
 
 pub use alignment::{
     align_deck, align_matrix, build_similarity_matrix, compute_exact_dp_table,
-    detect_backward_cues, traceback, validate_similarity_matrix, DpTable, PREDECESSOR_NONE,
+    compute_prefix_dp_table, detect_backward_cues, traceback, validate_similarity_matrix, DpTable,
+    PREDECESSOR_NONE,
 };
 pub use domain::{
     validate_cues, validate_deck, validate_embedding, Alignment, AlignmentResult, Cue, Embedding,

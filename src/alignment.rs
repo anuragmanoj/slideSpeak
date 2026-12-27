@@ -203,12 +203,137 @@ pub fn detect_backward_cues(sim_matrix: &[Vec<f64>], min_similarity: f64) -> Vec
     backward
 }
 
-/// Align a validated similarity matrix using exact unrestricted asymmetric DTW.
+/// Compute exact unrestricted asymmetric DTW costs and backpointers using prefix minima.
+///
+/// Tie-break order at `(i, j)` is `stay`, `advance`, `skip`, then lowest predecessor `k`.
+pub fn compute_prefix_dp_table(
+    sim_matrix: &[Vec<f64>],
+    policy: &Policy,
+    banded: bool,
+) -> Result<DpTable, SlideSpeakError> {
+    let (num_cues, num_slides) = validate_similarity_matrix(sim_matrix, policy)?;
+    let total_cells = num_cues
+        .checked_mul(num_slides)
+        .ok_or(SlideSpeakError::ArithmeticOverflow("dp_backpointers"))?;
+
+    let mut backpointers = vec![PREDECESSOR_NONE; total_cells];
+    let mut prev = vec![f64::INFINITY; num_slides];
+    let mut curr = vec![f64::INFINITY; num_slides];
+
+    let (row0_lo, row0_hi) = if banded {
+        policy.band_range(0, num_cues, num_slides)
+    } else {
+        (0, num_slides - 1)
+    };
+    for (j, &sim) in sim_matrix[0]
+        .iter()
+        .enumerate()
+        .take(row0_hi + 1)
+        .skip(row0_lo)
+    {
+        let local_cost = 1.0 - sim;
+        let total = local_cost + (j as f64) * policy.lambda_skip;
+        if !total.is_finite() {
+            return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+        }
+        prev[j] = total;
+    }
+
+    for (i, sim_row) in sim_matrix.iter().enumerate().skip(1) {
+        let row_offset = i * num_slides;
+        let (lo, hi) = if banded {
+            policy.band_range(i, num_cues, num_slides)
+        } else {
+            (0, num_slides - 1)
+        };
+        curr.fill(f64::INFINITY);
+
+        let mut best_prefix_val = f64::INFINITY;
+        let mut best_prefix_k = PREDECESSOR_NONE;
+
+        for (j, &sim) in sim_row.iter().enumerate().take(hi + 1) {
+            // Advance prefix minimum over k <= j - 2 using g(k) = F(i-1, k) - k * lambda_skip.
+            if j >= 2 {
+                let k = j - 2;
+                if prev[k].is_finite() {
+                    let g_k = prev[k] - (k as f64) * policy.lambda_skip;
+                    if !g_k.is_finite() {
+                        return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                    }
+                    if g_k < best_prefix_val {
+                        best_prefix_val = g_k;
+                        best_prefix_k = k;
+                    }
+                }
+            }
+
+            if j < lo {
+                continue;
+            }
+            let local_cost = 1.0 - sim;
+            if !local_cost.is_finite() {
+                return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+            }
+
+            let mut best_cost = f64::INFINITY;
+            let mut best_pred = PREDECESSOR_NONE;
+
+            // Stay: (i - 1, j) -> (i, j)
+            if prev[j].is_finite() {
+                let cand = prev[j] + policy.lambda_stay;
+                if !cand.is_finite() {
+                    return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                }
+                best_cost = cand;
+                best_pred = j;
+            }
+            // Advance: (i - 1, j - 1) -> (i, j)
+            if j >= 1 && prev[j - 1].is_finite() {
+                let cand = prev[j - 1];
+                if cand < best_cost {
+                    best_cost = cand;
+                    best_pred = j - 1;
+                }
+            }
+            // Skip: best predecessor k < j - 1 (re-evaluate directly to avoid drift)
+            if j >= 2 && best_prefix_k != PREDECESSOR_NONE {
+                let cand =
+                    prev[best_prefix_k] + ((j - best_prefix_k - 1) as f64) * policy.lambda_skip;
+                if !cand.is_finite() {
+                    return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                }
+                if cand < best_cost {
+                    best_cost = cand;
+                    best_pred = best_prefix_k;
+                }
+            }
+
+            if best_pred != PREDECESSOR_NONE {
+                let total = local_cost + best_cost;
+                if !total.is_finite() {
+                    return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                }
+                curr[j] = total;
+                backpointers[row_offset + j] = best_pred;
+            }
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+
+    Ok(DpTable {
+        cues: num_cues,
+        slides: num_slides,
+        final_row: prev,
+        backpointers,
+    })
+}
+
+/// Align a validated similarity matrix using prefix-minima DTW.
 pub fn align_matrix(
     sim_matrix: &[Vec<f64>],
     policy: &Policy,
 ) -> Result<AlignmentResult, SlideSpeakError> {
-    let table = compute_exact_dp_table(sim_matrix, policy)?;
+    let table = compute_prefix_dp_table(sim_matrix, policy, false)?;
     let (path, total_cost) = traceback(&table)?;
     let backward_cues = detect_backward_cues(sim_matrix, policy.min_similarity);
     let assignments = path
