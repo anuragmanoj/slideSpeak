@@ -112,3 +112,32 @@ fn pdf_inspector_rejects_encrypted_and_flags_signature() {
     assert!(insp.has_external_actions);
     assert_eq!(insp.page_count, 1);
 }
+
+#[test]
+fn review_guards_skip_tie_cancellation_and_wide_glyphs() {
+    use slidespeak::measure_text_pt;
+
+    // Classic f64 cancellation case where k=0 and k=1 yield identical direct skip costs.
+    let sim = vec![vec![0.5, 0.5, 0.0, 0.0, 0.0], vec![0.0, 0.0, 0.0, 0.0, 1.0]];
+    let policy = Policy {
+        lambda_stay: 5.0,
+        lambda_skip: 0.2,
+        min_similarity: 0.0,
+        ..Policy::default()
+    };
+    let exact = compute_exact_dp_table(&sim, &policy).expect("exact");
+    let prefix = compute_prefix_dp_table(&sim, &policy, false).expect("prefix");
+    assert_eq!(exact.backpointers, prefix.backpointers);
+    let (p_exact, c_exact) = traceback(&exact).expect("tb exact");
+    let (p_prefix, c_prefix) = traceback(&prefix).expect("tb prefix");
+    assert_eq!(p_exact, p_prefix);
+    assert_eq!(p_prefix, vec![0, 4]);
+    assert!((c_exact - c_prefix).abs() <= 1e-12);
+
+    assert!(matches!(
+        wrap_text_lines("W", 1.0, 12.0),
+        Err(SlideSpeakError::InvalidInput(_))
+    ));
+    assert!((measure_text_pt("WWWW", 10.0) - 37.76).abs() < 1e-9);
+    assert!((measure_text_pt("@@@@", 10.0) - 40.60).abs() < 1e-9);
+}

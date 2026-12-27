@@ -1,14 +1,17 @@
 use crate::domain::{AlignmentResult, Cue, Note, Rect, Slide, SlideSpeakError};
 
-/// Conservative Helvetica-like character advance width in `em` units.
+/// Conservative Helvetica AFM character advance width in `em` units.
 pub fn helvetica_char_width_em(ch: char) -> f64 {
     match ch {
         ' ' => 0.278,
         '!' | 'i' | 'j' | 'l' | '.' | ',' | ':' | ';' | '\'' | '|' => 0.278,
         'I' | 't' | 'f' | 'r' | '-' | '(' | ')' | '[' | ']' => 0.333,
-        'm' | 'W' => 0.889,
-        'M' | 'w' => 0.778,
-        '%' | '@' => 0.889,
+        'W' => 0.944,
+        '@' => 1.015,
+        'M' | 'm' => 0.833,
+        'w' => 0.722,
+        '%' => 0.889,
+        'G' | 'O' | 'Q' => 0.778,
         'A'..='Z' => 0.722,
         '0'..='9' => 0.556,
         'a'..='z' => 0.556,
@@ -80,6 +83,11 @@ pub fn wrap_text_lines(
                 // Hard-split overlong tokens so no line overflows the margin.
                 let mut chunk = String::new();
                 for ch in word.chars() {
+                    if helvetica_char_width_em(ch) * font_size_pt > max_width_pt {
+                        return Err(SlideSpeakError::InvalidInput(
+                            "single glyph exceeds note margin width".to_string(),
+                        ));
+                    }
                     let mut test = chunk.clone();
                     test.push(ch);
                     if !chunk.is_empty() && measure_text_pt(&test, font_size_pt) > max_width_pt {
