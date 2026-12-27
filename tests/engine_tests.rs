@@ -138,7 +138,7 @@ fn aligns_monotone_allows_trailing_unused_and_flags_backward_jump() {
         },
     ];
     let policy = Policy {
-        lambda_stay: 0.1,
+        lambda_stay: 0.0,
         lambda_skip: 0.2,
         min_similarity: 0.1,
         ..Policy::default()
@@ -150,5 +150,21 @@ fn aligns_monotone_allows_trailing_unused_and_flags_backward_jump() {
     for w in res.assignments.windows(2) {
         assert!(w[1].page_index >= w[0].page_index);
     }
+    // With stay=0 and no match on appendix slide 3, trailing unused slide stays unused.
+    assert_eq!(res.assignments.last().unwrap().page_index, 0);
     assert!(res.assignments.last().unwrap().page_index < 3);
+}
+
+#[test]
+fn positive_stay_penalty_prefers_free_advance_when_similarities_tie() {
+    let sim = vec![vec![1.0, 0.0], vec![0.0, 0.0]];
+    let policy = Policy {
+        lambda_stay: 0.1,
+        lambda_skip: 0.2,
+        min_similarity: 0.1,
+        ..Policy::default()
+    };
+    let res = align_matrix(&sim, &policy).expect("align");
+    assert_eq!(res.assignments[0].page_index, 0);
+    assert_eq!(res.assignments[1].page_index, 1);
 }
