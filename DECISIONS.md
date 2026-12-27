@@ -17,6 +17,17 @@
 ## ADR-003: Asymmetric DTW with prefix minima and tie-break order
 - **Status:** Accepted
 - **Date:** 2026-12-27
-- **Summary:** Align `M` cues to `N` slides with `C(i, j) = 1 - S(i, j)`, nonnegative `lambda_stay` / `lambda_skip`, prefix-minima skip transitions, deterministic tie-breaking (`stay`, `advance`, `skip`, lowest predecessor index), optional diagonal banding with automatic unrestricted fallback, and unresolved marking below `min_similarity`.
+- **Summary:** Align `M` cues to `N` slides with `C(i, j) = 1 - S(i, j)`, nonnegative `lambda_stay` / `lambda_skip`, prefix-minima skip transitions retaining near-tied predecessors to prevent cancellation drift, deterministic tie-breaking (`stay`, `advance`, `skip`, lowest predecessor index), optional diagonal banding with automatic unrestricted fallback, and unresolved marking below `min_similarity`.
 - **Rationale:** Exact `O(MN)` dynamic programming yields monotone slide assignments with trailing unused slides allowed and exact equivalence against an exhaustive predecessor oracle.
 - **Alternatives considered:** Greedy per-cue argmax (violates monotonicity and flickers on repeated slides) and classic symmetric DTW (forces matching every slide).
+
+## ADR-004: Tokenization without stop-word removal or minimum token length
+- **Status:** Accepted
+- **Date:** 2026-12-27
+- **Summary:** Lowercase Unicode characters and split on non-alphanumeric boundaries (`char::is_alphanumeric` / `str.isalnum`), retaining single-character and numeric technical tokens (e.g., `c`, `r`, `go`, `l2`, `http2`).
+- **Rationale:** Preserves technical identifiers faithfully and keeps Rust and Python baseline vocabularies identical across platforms.
+- **Alternatives considered:** Stemming or English stop-word lists; rejected because they distort technical terms and introduce locale-dependent tables.
+
+## Known PDF Limitations
+- The minimal offline writer outputs Type1 `/Helvetica` pages with ASCII/PDFDocEncoding-safe rendering (`?` fallback for non-ASCII characters); full verbatim Unicode text is always preserved in the structured JSON sidecar.
+- Encrypted PDFs (`/Encrypt`) and malformed/truncated files are explicitly rejected. Digitally signed PDFs (`/Sig` / `/ByteRange`) and external/script actions (`/JavaScript`, `/JS`, `/URI`, `/Launch`, `/OpenAction`, `/GoToR`) are flagged in inspection warnings and never executed.

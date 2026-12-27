@@ -1,0 +1,61 @@
+{
+  "seed": 42,
+  "warmups": 3,
+  "measured_reps": 15,
+  "build_profile": "release",
+  "fixture_sha256": "01d2a83200e0d90ac4fba431d0bdecbb6f1569547dc82744493702f9e0881dfe",
+  "environment": {
+    "cpu": "Apple M4 Max",
+    "os": "Darwin 27.2.0 arm64",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25) (Homebrew)",
+    "python": "3.12.7"
+  },
+  "core_lib_build_ms": 523.25,
+  "workloads": [
+    {
+      "workload": "small",
+      "slides": 24,
+      "cues": 63,
+      "exact_path_match": true,
+      "max_score_diff": 3.552713678800501e-15,
+      "accuracy": 0.9286,
+      "python_median_ms": 26.392,
+      "python_p95_ms": 27.138,
+      "python_peak_rss_kib": 16800.0,
+      "rust_median_ms": 3.635,
+      "rust_p95_ms": 4.119,
+      "rust_peak_rss_kib": 2656.0,
+      "speedup": 7.26
+    },
+    {
+      "workload": "medium",
+      "slides": 60,
+      "cues": 196,
+      "exact_path_match": true,
+      "max_score_diff": 2.1316282072803006e-14,
+      "accuracy": 0.9634,
+      "python_median_ms": 45.461,
+      "python_p95_ms": 52.968,
+      "python_peak_rss_kib": 17440.0,
+      "rust_median_ms": 4.159,
+      "rust_p95_ms": 4.386,
+      "rust_peak_rss_kib": 3264.0,
+      "speedup": 10.93
+    },
+    {
+      "workload": "large",
+      "slides": 120,
+      "cues": 515,
+      "exact_path_match": true,
+      "max_score_diff": 5.684341886080802e-14,
+      "accuracy": 0.9613,
+      "python_median_ms": 207.021,
+      "python_p95_ms": 212.507,
+      "python_peak_rss_kib": 22240.0,
+      "rust_median_ms": 5.588,
+      "rust_p95_ms": 6.159,
+      "rust_peak_rss_kib": 5024.0,
+      "speedup": 37.04
+    }
+  ]
+}
