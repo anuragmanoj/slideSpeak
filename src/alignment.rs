@@ -62,19 +62,31 @@ pub fn compute_exact_dp_table(
 
     for j in 0..num_slides {
         let local_cost = 1.0 - sim_matrix[0][j];
-        prev[j] = local_cost + (j as f64) * policy.lambda_skip;
+        let total = local_cost + (j as f64) * policy.lambda_skip;
+        if !total.is_finite() {
+            return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+        }
+        prev[j] = total;
     }
 
     for (i, sim_row) in sim_matrix.iter().enumerate().skip(1) {
         let row_offset = i * num_slides;
         curr.fill(f64::INFINITY);
         for (j, &sim) in sim_row.iter().enumerate() {
+            let local_cost = 1.0 - sim;
+            if !local_cost.is_finite() {
+                return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+            }
             let mut best_cost = f64::INFINITY;
             let mut best_pred = PREDECESSOR_NONE;
 
             // Stay: (i - 1, j) -> (i, j)
             if prev[j].is_finite() {
-                best_cost = prev[j] + policy.lambda_stay;
+                let cand = prev[j] + policy.lambda_stay;
+                if !cand.is_finite() {
+                    return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                }
+                best_cost = cand;
                 best_pred = j;
             }
             // Advance: (i - 1, j - 1) -> (i, j)
@@ -92,6 +104,9 @@ pub fn compute_exact_dp_table(
                         continue;
                     }
                     let cand = prev_k + ((j - k - 1) as f64) * policy.lambda_skip;
+                    if !cand.is_finite() {
+                        return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                    }
                     if cand < best_cost {
                         best_cost = cand;
                         best_pred = k;
@@ -99,8 +114,12 @@ pub fn compute_exact_dp_table(
                 }
             }
 
-            if best_cost.is_finite() {
-                curr[j] = (1.0 - sim) + best_cost;
+            if best_pred != PREDECESSOR_NONE {
+                let total = local_cost + best_cost;
+                if !total.is_finite() {
+                    return Err(SlideSpeakError::ArithmeticOverflow("dp_cost"));
+                }
+                curr[j] = total;
                 backpointers[row_offset + j] = best_pred;
             }
         }
@@ -119,6 +138,15 @@ pub fn compute_exact_dp_table(
 pub fn traceback(table: &DpTable) -> Result<(Vec<usize>, f64), SlideSpeakError> {
     if table.cues == 0 || table.slides == 0 || table.final_row.len() != table.slides {
         return Err(SlideSpeakError::InvalidInput("empty DP table".to_string()));
+    }
+    let expected = table
+        .cues
+        .checked_mul(table.slides)
+        .ok_or(SlideSpeakError::ArithmeticOverflow("dp_backpointers"))?;
+    if table.backpointers.len() != expected {
+        return Err(SlideSpeakError::InvalidInput(
+            "backpointer length does not match DP table dimensions".to_string(),
+        ));
     }
     let mut best_end = PREDECESSOR_NONE;
     let mut best_cost = f64::INFINITY;
