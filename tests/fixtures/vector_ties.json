@@ -1,0 +1,27 @@
+{
+  "lambda_stay": 0.25,
+  "lambda_skip": 0.2,
+  "cases": [
+    {
+      "name": "exact_skip_tie_cancellation",
+      "matrix": [
+        [0.5, 0.5, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 1.0]
+      ],
+      "lambda_stay": 5.0,
+      "lambda_skip": 0.2,
+      "expected_path": [0, 4]
+    },
+    {
+      "name": "stay_advance_skip_all_tie",
+      "matrix": [
+        [0.5, 0.5, 0.5],
+        [0.5, 0.5, 0.5],
+        [0.5, 0.5, 0.5]
+      ],
+      "lambda_stay": 0.0,
+      "lambda_skip": 0.0,
+      "expected_path": [0, 0, 0]
+    }
+  ]
+}
