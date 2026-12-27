@@ -1,7 +1,7 @@
 {
   "project": "slideSpeak",
   "edition": "2021",
-  "passes": false,
+  "passes": true,
   "repro_cmd": "python3 benchmarks/bench.py --seed 42 --verify",
   "verify_cmd": "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features && cargo build --release --locked && python3 benchmarks/bench.py --seed 42 --verify",
   "correctness": {
