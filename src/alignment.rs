@@ -328,13 +328,27 @@ pub fn compute_prefix_dp_table(
     })
 }
 
-/// Align a validated similarity matrix using prefix-minima DTW.
+/// Align a validated similarity matrix using prefix-minima DTW with banded fallback.
 pub fn align_matrix(
     sim_matrix: &[Vec<f64>],
     policy: &Policy,
 ) -> Result<AlignmentResult, SlideSpeakError> {
-    let table = compute_prefix_dp_table(sim_matrix, policy, false)?;
-    let (path, total_cost) = traceback(&table)?;
+    let use_band = policy.band_width.is_some();
+    let (path, total_cost, used_unrestricted_fallback) = if use_band {
+        let banded_table = compute_prefix_dp_table(sim_matrix, policy, true)?;
+        match traceback(&banded_table) {
+            Ok((p, c)) => (p, c, false),
+            Err(_) => {
+                let full_table = compute_prefix_dp_table(sim_matrix, policy, false)?;
+                let (p, c) = traceback(&full_table)?;
+                (p, c, true)
+            }
+        }
+    } else {
+        let full_table = compute_prefix_dp_table(sim_matrix, policy, false)?;
+        let (p, c) = traceback(&full_table)?;
+        (p, c, false)
+    };
     let backward_cues = detect_backward_cues(sim_matrix, policy.min_similarity);
     let assignments = path
         .into_iter()
@@ -352,7 +366,7 @@ pub fn align_matrix(
     Ok(AlignmentResult {
         assignments,
         total_cost,
-        used_unrestricted_fallback: false,
+        used_unrestricted_fallback,
         backward_navigation: !backward_cues.is_empty(),
         backward_cues,
     })
