@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "slides": [
+    {
+      "page": 0,
+      "text": "Distributed consensus raft leader election quorum heartbeat",
+      "width_pt": 720.0,
+      "height_pt": 405.0,
+      "rotation_deg": 0
+    },
+    {
+      "page": 1,
+      "text": "Replicated log append entries commit index state machine",
+      "width_pt": 720.0,
+      "height_pt": 405.0,
+      "rotation_deg": 0
+    },
+    {
+      "page": 2,
+      "text": "Log compaction snapshot transfer install snapshot chunk",
+      "width_pt": 720.0,
+      "height_pt": 405.0,
+      "rotation_deg": 0
+    },
+    {
+      "page": 3,
+      "text": "Linearizable reads read index lease check quorum",
+      "width_pt": 720.0,
+      "height_pt": 405.0,
+      "rotation_deg": 0
+    },
+    {
+      "page": 4,
+      "text": "Appendix unused references proofs bibliography",
+      "width_pt": 720.0,
+      "height_pt": 405.0,
+      "rotation_deg": 0
+    }
+  ],
+  "cues": [
+    {
+      "index": 0,
+      "start_ms": 0,
+      "end_ms": 4000,
+      "text": "Raft consensus elects a leader using quorum heartbeats."
+    },
+    {
+      "index": 1,
+      "start_ms": 4000,
+      "end_ms": 8000,
+      "text": "Once elected the leader replicates log entries to the state machine."
+    },
+    {
+      "index": 2,
+      "start_ms": 8000,
+      "end_ms": 11500,
+      "text": "Commit index advances once a majority stores the entry."
+    },
+    {
+      "index": 3,
+      "start_ms": 11500,
+      "end_ms": 15000,
+      "text": "Wait let me quickly grab water."
+    },
+    {
+      "index": 4,
+      "start_ms": 15000,
+      "end_ms": 19000,
+      "text": "Snapshots perform log compaction before installing chunks."
+    },
+    {
+      "index": 5,
+      "start_ms": 19000,
+      "end_ms": 23000,
+      "text": "Linearizable reads verify quorum leadership with read index."
+    }
+  ],
+  "policy": {
+    "lambda_stay": 0.1,
+    "lambda_skip": 0.2,
+    "alpha": 0.5,
+    "min_similarity": 0.1
+  }
+}

@@ -1,0 +1,21 @@
+WEBVTT - Consensus Lecture
+
+00:00.000 --> 00:04.000
+Raft consensus elects a leader using quorum heartbeats.
+
+00:04.000 --> 00:08.000
+Once elected the leader replicates log entries to the state machine.
+
+NOTE overlap cue allowed
+
+00:07.500 --> 00:11.500
+Commit index advances once a majority stores the entry.
+
+00:11.500 --> 00:15.000
+Wait let me quickly grab water.
+
+00:15.000 --> 00:19.000
+Snapshots perform log compaction before installing chunks.
+
+00:19.000 --> 00:23.000
+Linearizable reads verify quorum leadership with read index.
