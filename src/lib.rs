@@ -1,9 +1,13 @@
+pub mod alignment;
 pub mod domain;
 pub mod features;
 pub mod policy;
 pub mod similarity;
 pub mod transcript;
 
+pub use alignment::{
+    compute_exact_dp_table, validate_similarity_matrix, DpTable, PREDECESSOR_NONE,
+};
 pub use domain::{
     validate_cues, validate_deck, validate_embedding, Alignment, AlignmentResult, Cue, Embedding,
     Features, Note, Rect, Slide, SlideSpeakError,
