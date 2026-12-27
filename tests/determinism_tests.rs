@@ -17,7 +17,8 @@ fn lecture_fixture_produces_byte_identical_json_across_runs() {
         assert_eq!(first_json, again_json);
     }
 
-    // Verify monotonicity and unresolved noise cue exclusion.
+    // Verify length, monotonicity, and unresolved noise cue exclusion.
+    assert_eq!(first.assignments.len(), req.cues.len());
     for w in first.assignments.windows(2) {
         assert!(w[1].page_index >= w[0].page_index);
     }

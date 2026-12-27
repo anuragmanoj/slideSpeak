@@ -15,7 +15,7 @@ impl XorShift64 {
     }
 
     fn next_unit(&mut self) -> f64 {
-        // Quantized to 1/16 steps in half of runs to trigger frequent exact ties.
+        // Quantized to 1/8 steps in half of runs to trigger frequent exact ties.
         (self.next_u64() as f64) / (u64::MAX as f64)
     }
 }
