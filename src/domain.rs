@@ -257,10 +257,16 @@ impl fmt::Display for SlideSpeakError {
             Self::ArithmeticOverflow(ctx) => write!(f, "arithmetic overflow in {ctx}"),
             Self::NonFiniteValue(ctx) => write!(f, "non-finite value encountered in {ctx}"),
             Self::EmbeddingDimensionMismatch { expected, got } => {
-                write!(f, "embedding dimension mismatch: expected {expected}, got {got}")
+                write!(
+                    f,
+                    "embedding dimension mismatch: expected {expected}, got {got}"
+                )
             }
             Self::EmbeddingModelMismatch { expected, got } => {
-                write!(f, "embedding model mismatch: expected '{expected}', got '{got}'")
+                write!(
+                    f,
+                    "embedding model mismatch: expected '{expected}', got '{got}'"
+                )
             }
             Self::InvalidTranscript(msg) => write!(f, "invalid transcript: {msg}"),
             Self::InvalidPdf(msg) => write!(f, "invalid PDF: {msg}"),
@@ -276,3 +282,162 @@ impl fmt::Display for SlideSpeakError {
 }
 
 impl std::error::Error for SlideSpeakError {}
+
+/// Validate slide deck indices, dimensions, rotation, crop boxes, and optional embeddings.
+pub fn validate_deck(
+    slides: &[Slide],
+    limits: &crate::policy::Limits,
+) -> Result<(), SlideSpeakError> {
+    if slides.is_empty() {
+        return Err(SlideSpeakError::EmptyDeck);
+    }
+    if slides.len() > limits.max_slides {
+        return Err(SlideSpeakError::LimitExceeded {
+            kind: "slides",
+            limit: limits.max_slides,
+            actual: slides.len(),
+        });
+    }
+    let mut emb_meta: Option<(&str, usize)> = None;
+    for (idx, slide) in slides.iter().enumerate() {
+        if slide.page != idx {
+            return Err(SlideSpeakError::InvalidSlideIndex {
+                expected: idx,
+                got: slide.page,
+            });
+        }
+        if slide.text.len() > limits.max_text_bytes {
+            return Err(SlideSpeakError::LimitExceeded {
+                kind: "slide_text_bytes",
+                limit: limits.max_text_bytes,
+                actual: slide.text.len(),
+            });
+        }
+        if !slide.width_pt.is_finite()
+            || !slide.height_pt.is_finite()
+            || slide.width_pt <= 0.0
+            || slide.height_pt <= 0.0
+        {
+            return Err(SlideSpeakError::InvalidDimensions {
+                page: slide.page,
+                width: slide.width_pt,
+                height: slide.height_pt,
+            });
+        }
+        if !matches!(slide.rotation_deg, 0 | 90 | 180 | 270) {
+            return Err(SlideSpeakError::InvalidRotation {
+                page: slide.page,
+                rotation: slide.rotation_deg,
+            });
+        }
+        if let Some(cb) = slide.crop_box {
+            cb.validate(slide.page)?;
+            if cb.x < 0.0
+                || cb.y < 0.0
+                || cb.x + cb.width > slide.width_pt + 1e-6
+                || cb.y + cb.height > slide.height_pt + 1e-6
+            {
+                return Err(SlideSpeakError::InvalidCropBox { page: slide.page });
+            }
+        }
+        if let Some(ref emb) = slide.embedding {
+            emb_meta = Some(validate_embedding(emb, emb_meta, limits)?);
+        }
+    }
+    Ok(())
+}
+
+/// Validate transcript cues for contiguous indices, non-reversed timestamps, and monotone starts.
+pub fn validate_cues(cues: &[Cue], limits: &crate::policy::Limits) -> Result<(), SlideSpeakError> {
+    if cues.is_empty() {
+        return Err(SlideSpeakError::EmptyTranscript);
+    }
+    if cues.len() > limits.max_cues {
+        return Err(SlideSpeakError::LimitExceeded {
+            kind: "cues",
+            limit: limits.max_cues,
+            actual: cues.len(),
+        });
+    }
+    let mut prev_start: Option<u64> = None;
+    let mut emb_meta: Option<(&str, usize)> = None;
+    for (idx, cue) in cues.iter().enumerate() {
+        if cue.index != idx {
+            return Err(SlideSpeakError::InvalidCueIndex {
+                expected: idx,
+                got: cue.index,
+            });
+        }
+        if cue.end_ms < cue.start_ms {
+            return Err(SlideSpeakError::InvalidTimestamp {
+                cue: cue.index,
+                start_ms: cue.start_ms,
+                end_ms: cue.end_ms,
+            });
+        }
+        if let Some(prev) = prev_start {
+            if cue.start_ms < prev {
+                return Err(SlideSpeakError::UnorderedCueStart {
+                    cue: cue.index,
+                    prev_start_ms: prev,
+                    start_ms: cue.start_ms,
+                });
+            }
+        }
+        if cue.text.len() > limits.max_text_bytes {
+            return Err(SlideSpeakError::LimitExceeded {
+                kind: "cue_text_bytes",
+                limit: limits.max_text_bytes,
+                actual: cue.text.len(),
+            });
+        }
+        prev_start = Some(cue.start_ms);
+        if let Some(ref emb) = cue.embedding {
+            emb_meta = Some(validate_embedding(emb, emb_meta, limits)?);
+        }
+    }
+    Ok(())
+}
+
+/// Validate a dense embedding vector and verify consistency with an expected `(model_id, dim)`.
+pub fn validate_embedding<'a>(
+    emb: &'a Embedding,
+    expected: Option<(&'a str, usize)>,
+    limits: &crate::policy::Limits,
+) -> Result<(&'a str, usize), SlideSpeakError> {
+    if emb.model_id.trim().is_empty() {
+        return Err(SlideSpeakError::InvalidInput(
+            "embedding model_id must not be empty".to_string(),
+        ));
+    }
+    if emb.values.is_empty() {
+        return Err(SlideSpeakError::InvalidInput(
+            "embedding vector must not be empty".to_string(),
+        ));
+    }
+    if emb.values.len() > limits.max_embedding_dim {
+        return Err(SlideSpeakError::LimitExceeded {
+            kind: "embedding_dim",
+            limit: limits.max_embedding_dim,
+            actual: emb.values.len(),
+        });
+    }
+    if emb.values.iter().any(|v| !v.is_finite()) {
+        return Err(SlideSpeakError::NonFiniteValue("embedding"));
+    }
+    if let Some((exp_model, exp_dim)) = expected {
+        if emb.model_id != exp_model {
+            return Err(SlideSpeakError::EmbeddingModelMismatch {
+                expected: exp_model.to_string(),
+                got: emb.model_id.clone(),
+            });
+        }
+        if emb.values.len() != exp_dim {
+            return Err(SlideSpeakError::EmbeddingDimensionMismatch {
+                expected: exp_dim,
+                got: emb.values.len(),
+            });
+        }
+    }
+    Ok((emb.model_id.as_str(), emb.values.len()))
+}
