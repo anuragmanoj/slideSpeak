@@ -168,3 +168,58 @@ fn positive_stay_penalty_prefers_free_advance_when_similarities_tie() {
     assert_eq!(res.assignments[0].page_index, 0);
     assert_eq!(res.assignments[1].page_index, 1);
 }
+
+#[test]
+fn review_guards_traceback_overflow_and_vocab_limit() {
+    use slidespeak::{traceback, DpTable};
+
+    let truncated = DpTable {
+        cues: 2,
+        slides: 2,
+        final_row: vec![0.1, 0.2],
+        backpointers: vec![0; 2],
+    };
+    assert!(matches!(
+        traceback(&truncated),
+        Err(SlideSpeakError::InvalidInput(_))
+    ));
+
+    let overflowing_table = DpTable {
+        cues: usize::MAX,
+        slides: 2,
+        final_row: vec![0.1, 0.2],
+        backpointers: Vec::new(),
+    };
+    assert!(matches!(
+        traceback(&overflowing_table),
+        Err(SlideSpeakError::ArithmeticOverflow("dp_backpointers"))
+    ));
+
+    let extreme_sim = vec![vec![f64::MAX], vec![f64::MAX]];
+    assert!(matches!(
+        align_matrix(&extreme_sim, &Policy::default()),
+        Err(SlideSpeakError::ArithmeticOverflow("dp_cost"))
+    ));
+    let extreme_neg = vec![vec![-f64::MAX], vec![-f64::MAX]];
+    assert!(matches!(
+        align_matrix(&extreme_neg, &Policy::default()),
+        Err(SlideSpeakError::ArithmeticOverflow("dp_cost"))
+    ));
+
+    let tiny_vocab = Limits {
+        max_vocab_size: 2,
+        ..Limits::default()
+    };
+    let slides = vec![
+        Slide::new(0, "alpha beta", 720.0, 405.0),
+        Slide::new(1, "gamma", 720.0, 405.0),
+    ];
+    assert!(matches!(
+        TfIdfIndex::fit(&slides, &tiny_vocab),
+        Err(SlideSpeakError::LimitExceeded {
+            kind: "vocab_size",
+            limit: 2,
+            actual: 3,
+        })
+    ));
+}

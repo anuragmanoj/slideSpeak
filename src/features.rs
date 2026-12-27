@@ -62,17 +62,16 @@ impl TfIdfIndex {
                 *tf.entry(tok).or_insert(0) += 1;
             }
             for term in tf.keys() {
+                if !doc_freq.contains_key(term) && doc_freq.len() >= limits.max_vocab_size {
+                    return Err(SlideSpeakError::LimitExceeded {
+                        kind: "vocab_size",
+                        limit: limits.max_vocab_size,
+                        actual: doc_freq.len() + 1,
+                    });
+                }
                 *doc_freq.entry(term.clone()).or_insert(0) += 1;
             }
             slide_counts.push(tf);
-        }
-
-        if doc_freq.len() > limits.max_vocab_size {
-            return Err(SlideSpeakError::LimitExceeded {
-                kind: "vocab_size",
-                limit: limits.max_vocab_size,
-                actual: doc_freq.len(),
-            });
         }
 
         let mut vocab = BTreeMap::new();
