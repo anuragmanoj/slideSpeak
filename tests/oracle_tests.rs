@@ -41,8 +41,8 @@ fn oracle_dtw(sim: &[Vec<f64>], lambda_stay: f64, lambda_skip: f64) -> (Vec<usiz
                 }
             }
             if j >= 2 {
-                for k in 0..(j - 1) {
-                    let skip = dp[i - 1][k] + ((j - k - 1) as f64) * lambda_skip;
+                for (k, &prev_k) in dp[i - 1].iter().enumerate().take(j - 1) {
+                    let skip = prev_k + ((j - k - 1) as f64) * lambda_skip;
                     if skip < best {
                         best = skip;
                         best_k = k;
@@ -56,9 +56,9 @@ fn oracle_dtw(sim: &[Vec<f64>], lambda_stay: f64, lambda_skip: f64) -> (Vec<usiz
 
     let mut end_j = 0usize;
     let mut best_cost = dp[m - 1][0];
-    for j in 1..n {
-        if dp[m - 1][j] < best_cost {
-            best_cost = dp[m - 1][j];
+    for (j, &cost) in dp[m - 1].iter().enumerate().take(n).skip(1) {
+        if cost < best_cost {
+            best_cost = cost;
             end_j = j;
         }
     }
@@ -74,7 +74,7 @@ fn oracle_dtw(sim: &[Vec<f64>], lambda_stay: f64, lambda_skip: f64) -> (Vec<usiz
 
 #[test]
 fn prefix_minima_matches_exhaustive_oracle_on_seeded_matrices() {
-    let mut rng = XorShift64(0x51aD_e59e_a400_0042);
+    let mut rng = XorShift64(0x51ad_e59e_a400_0042);
     for trial in 0..120 {
         let m = 1 + (rng.next_u64() as usize % 12);
         let n = 1 + (rng.next_u64() as usize % 15);
