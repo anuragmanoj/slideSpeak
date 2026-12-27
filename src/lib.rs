@@ -6,6 +6,7 @@ pub mod pdf;
 pub mod policy;
 pub mod similarity;
 pub mod transcript;
+pub mod wire;
 
 pub use alignment::{
     align_deck, align_matrix, build_similarity_matrix, compute_exact_dp_table,
@@ -30,3 +31,7 @@ pub use similarity::{
     dense_cosine_nonneg, hybrid_similarity_row, lexical_similarity_postings, sparse_cosine,
 };
 pub use transcript::{parse_plain_text, parse_timestamp_ms, parse_webvtt};
+pub use wire::{
+    decode_align_request, decode_policy, decode_slides, encode_alignment_result, encode_sidecar,
+    format_json, parse_json, AlignRequest, JsonValue, SCHEMA_VERSION,
+};
