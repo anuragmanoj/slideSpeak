@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::fs;
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -16,16 +17,12 @@ fn read_bounded(
     max_bytes: usize,
     kind: &'static str,
 ) -> Result<Vec<u8>, SlideSpeakError> {
-    let meta = fs::metadata(path).map_err(|e| SlideSpeakError::Io(e.to_string()))?;
-    let actual = usize::try_from(meta.len()).unwrap_or(usize::MAX);
-    if actual > max_bytes {
-        return Err(SlideSpeakError::LimitExceeded {
-            kind,
-            limit: max_bytes,
-            actual,
-        });
-    }
-    let bytes = fs::read(path).map_err(|e| SlideSpeakError::Io(e.to_string()))?;
+    let file = File::open(path).map_err(|e| SlideSpeakError::Io(e.to_string()))?;
+    let cap = (max_bytes as u64).saturating_add(1);
+    let mut bytes = Vec::new();
+    file.take(cap)
+        .read_to_end(&mut bytes)
+        .map_err(|e| SlideSpeakError::Io(e.to_string()))?;
     if bytes.len() > max_bytes {
         return Err(SlideSpeakError::LimitExceeded {
             kind,
@@ -46,7 +43,10 @@ fn read_utf8_bounded(
         .map_err(|_| SlideSpeakError::InvalidInput("file is not valid UTF-8".to_string()))
 }
 
-fn parse_flags(args: &[String]) -> Result<BTreeMap<String, String>, SlideSpeakError> {
+fn parse_flags(
+    args: &[String],
+    allowed: &[&str],
+) -> Result<BTreeMap<String, String>, SlideSpeakError> {
     let mut map = BTreeMap::new();
     let mut i = 0usize;
     while i < args.len() {
@@ -56,6 +56,16 @@ fn parse_flags(args: &[String]) -> Result<BTreeMap<String, String>, SlideSpeakEr
                 "unexpected positional argument: {key}"
             )));
         }
+        if !allowed.contains(&key.as_str()) {
+            return Err(SlideSpeakError::InvalidInput(format!(
+                "unknown flag for subcommand: {key}"
+            )));
+        }
+        if map.contains_key(key) {
+            return Err(SlideSpeakError::InvalidInput(format!(
+                "duplicate flag: {key}"
+            )));
+        }
         let val = args.get(i + 1).ok_or_else(|| {
             SlideSpeakError::InvalidInput(format!("missing value for flag {key}"))
         })?;
@@ -63,6 +73,26 @@ fn parse_flags(args: &[String]) -> Result<BTreeMap<String, String>, SlideSpeakEr
         i += 2;
     }
     Ok(map)
+}
+
+fn collect_input_paths(flags: &BTreeMap<String, String>) -> Vec<PathBuf> {
+    [
+        "--input",
+        "--slides",
+        "--transcript",
+        "--policy",
+        "--source-pdf",
+    ]
+    .iter()
+    .filter_map(|k| flags.get(*k).map(PathBuf::from))
+    .collect()
+}
+
+fn ensure_distinct_from_inputs(inputs: &[PathBuf], output: &Path) -> Result<(), SlideSpeakError> {
+    for inp in inputs {
+        ensure_distinct_output(Some(inp.as_path()), output)?;
+    }
+    Ok(())
 }
 
 fn load_request(
@@ -162,24 +192,52 @@ fn run_cli(args: &[String]) -> Result<(), SlideSpeakError> {
         print_help();
         return Ok(());
     }
-    let flags = parse_flags(&args[1..])?;
     let limits = Limits::default();
 
     match cmd.as_str() {
         "align" => {
+            let flags = parse_flags(
+                &args[1..],
+                &[
+                    "--input",
+                    "--slides",
+                    "--transcript",
+                    "--policy",
+                    "--output",
+                ],
+            )?;
+            let inputs = collect_input_paths(&flags);
             let req = load_request(&flags, &limits)?;
             let result = align_deck(&req.slides, &req.cues, &req.policy)?;
             let json = encode_alignment_result(&result, req.slides.len())?;
             if let Some(out) = flags.get("--output") {
-                atomic_write_bytes(Path::new(out), json.as_bytes())?;
+                let out_path = Path::new(out);
+                ensure_distinct_from_inputs(&inputs, out_path)?;
+                atomic_write_bytes(out_path, json.as_bytes())?;
             } else {
                 println!("{json}");
             }
             Ok(())
         }
         "annotate" => {
+            let flags = parse_flags(
+                &args[1..],
+                &[
+                    "--input",
+                    "--slides",
+                    "--transcript",
+                    "--policy",
+                    "--source-pdf",
+                    "--output-pdf",
+                    "--output-json",
+                    "--margin-pt",
+                    "--padding-pt",
+                    "--font-size-pt",
+                ],
+            )?;
+            let inputs = collect_input_paths(&flags);
             let req = load_request(&flags, &limits)?;
-            let (src_pdf, insp) = inspect_optional_pdf(&flags, &limits)?;
+            let (_src_pdf, insp) = inspect_optional_pdf(&flags, &limits)?;
             let out_pdf = flags
                 .get("--output-pdf")
                 .ok_or_else(|| SlideSpeakError::InvalidInput("missing --output-pdf".to_string()))?;
@@ -188,8 +246,8 @@ fn run_cli(args: &[String]) -> Result<(), SlideSpeakError> {
             })?;
             let out_pdf_path = Path::new(out_pdf);
             let out_json_path = Path::new(out_json);
-            ensure_distinct_output(src_pdf.as_deref(), out_pdf_path)?;
-            ensure_distinct_output(src_pdf.as_deref(), out_json_path)?;
+            ensure_distinct_from_inputs(&inputs, out_pdf_path)?;
+            ensure_distinct_from_inputs(&inputs, out_json_path)?;
             ensure_distinct_output(Some(out_pdf_path), out_json_path)?;
 
             let margin_pt = parse_f64_flag(&flags, "--margin-pt", 220.0)?;
@@ -220,6 +278,16 @@ fn run_cli(args: &[String]) -> Result<(), SlideSpeakError> {
             Ok(())
         }
         "validate" => {
+            let flags = parse_flags(
+                &args[1..],
+                &[
+                    "--input",
+                    "--slides",
+                    "--transcript",
+                    "--policy",
+                    "--source-pdf",
+                ],
+            )?;
             let req = load_request(&flags, &limits)?;
             let (_src_pdf, insp) = inspect_optional_pdf(&flags, &limits)?;
             let mut report = BTreeMap::new();
