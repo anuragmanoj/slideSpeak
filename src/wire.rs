@@ -582,10 +582,7 @@ pub fn decode_policy(val: &JsonValue, limits: Limits) -> Result<Policy, SlideSpe
     if let Some(v) = obj.get("band_width") {
         policy.band_width = match v {
             JsonValue::Null => None,
-            _ => Some(
-                v.as_usize()
-                    .ok_or_else(|| SlideSpeakError::InvalidBandWidth)?,
-            ),
+            _ => Some(v.as_usize().ok_or(SlideSpeakError::InvalidBandWidth)?),
         };
     }
     policy.validate()?;
