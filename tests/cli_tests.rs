@@ -116,6 +116,39 @@ fn cli_align_validate_and_annotate_preserve_source_pdf() {
     assert!(!overwrite.status.success());
     assert_eq!(fs::read(&src_pdf).unwrap(), original_pdf);
 
+    // Refuse overwriting request input via align --output.
+    let req_clobber = Command::new(bin_path())
+        .args([
+            "align",
+            "--input",
+            req.to_str().unwrap(),
+            "--output",
+            req.to_str().unwrap(),
+        ])
+        .output()
+        .expect("req clobber");
+    assert!(!req_clobber.status.success());
+    assert_eq!(fs::read_to_string(&req).unwrap(), payload);
+
+    // Reject duplicate and unknown CLI flags.
+    let dup_flag = Command::new(bin_path())
+        .args([
+            "validate",
+            "--input",
+            req.to_str().unwrap(),
+            "--input",
+            req.to_str().unwrap(),
+        ])
+        .output()
+        .expect("dup flag");
+    assert!(!dup_flag.status.success());
+
+    let unknown_flag = Command::new(bin_path())
+        .args(["validate", "--input", req.to_str().unwrap(), "--bogus", "1"])
+        .output()
+        .expect("unknown flag");
+    assert!(!unknown_flag.status.success());
+
     let _ = fs::remove_dir_all(&dir);
 }
 
