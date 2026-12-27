@@ -2,6 +2,7 @@ pub mod alignment;
 pub mod annotation;
 pub mod domain;
 pub mod features;
+pub mod pdf;
 pub mod policy;
 pub mod similarity;
 pub mod transcript;
@@ -20,6 +21,10 @@ pub use domain::{
     Features, Note, Rect, Slide, SlideSpeakError,
 };
 pub use features::{tokenize, TfIdfIndex};
+pub use pdf::{
+    atomic_write_bytes, ensure_distinct_output, inspect_pdf_bytes, render_annotated_pdf,
+    PdfInspection,
+};
 pub use policy::{Limits, Policy};
 pub use similarity::{
     dense_cosine_nonneg, hybrid_similarity_row, lexical_similarity_postings, sparse_cosine,
