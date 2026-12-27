@@ -334,6 +334,8 @@ pub fn validate_deck(
             cb.validate(slide.page)?;
             if cb.x < 0.0
                 || cb.y < 0.0
+                || cb.x >= slide.width_pt
+                || cb.y >= slide.height_pt
                 || cb.x + cb.width > slide.width_pt + 1e-6
                 || cb.y + cb.height > slide.height_pt + 1e-6
             {

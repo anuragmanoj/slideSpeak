@@ -32,6 +32,28 @@ fn validates_deck_and_rejects_bad_geometry() {
         height: 400.0,
     });
     assert!(matches!(
+        validate_deck(&[slide.clone()], &limits),
+        Err(SlideSpeakError::InvalidCropBox { page: 0 })
+    ));
+
+    // Reject tiny crop boxes starting at or beyond either page boundary.
+    slide.crop_box = Some(Rect {
+        x: 720.0,
+        y: 0.0,
+        width: 5e-7,
+        height: 10.0,
+    });
+    assert!(matches!(
+        validate_deck(&[slide.clone()], &limits),
+        Err(SlideSpeakError::InvalidCropBox { page: 0 })
+    ));
+    slide.crop_box = Some(Rect {
+        x: 0.0,
+        y: 405.0,
+        width: 10.0,
+        height: 5e-7,
+    });
+    assert!(matches!(
         validate_deck(&[slide], &limits),
         Err(SlideSpeakError::InvalidCropBox { page: 0 })
     ));
