@@ -1,5 +1,7 @@
-use crate::domain::SlideSpeakError;
+use crate::domain::{validate_cues, Alignment, AlignmentResult, Cue, Slide, SlideSpeakError};
+use crate::features::TfIdfIndex;
 use crate::policy::Policy;
+use crate::similarity::hybrid_similarity_row;
 
 /// Marker indicating no valid predecessor in the DP table.
 pub const PREDECESSOR_NONE: usize = usize::MAX;
@@ -111,4 +113,141 @@ pub fn compute_exact_dp_table(
         final_row: prev,
         backpointers,
     })
+}
+
+/// Trace back the optimal monotone slide path from the final DP row.
+pub fn traceback(table: &DpTable) -> Result<(Vec<usize>, f64), SlideSpeakError> {
+    if table.cues == 0 || table.slides == 0 || table.final_row.len() != table.slides {
+        return Err(SlideSpeakError::InvalidInput("empty DP table".to_string()));
+    }
+    let mut best_end = PREDECESSOR_NONE;
+    let mut best_cost = f64::INFINITY;
+    for (j, &cost) in table.final_row.iter().enumerate() {
+        if cost.is_finite() && cost < best_cost {
+            best_cost = cost;
+            best_end = j;
+        }
+    }
+    if best_end == PREDECESSOR_NONE {
+        return Err(SlideSpeakError::InvalidInput(
+            "unreachable alignment endpoint".to_string(),
+        ));
+    }
+
+    let mut path = vec![0usize; table.cues];
+    let mut col = best_end;
+    path[table.cues - 1] = col;
+    for i in (1..table.cues).rev() {
+        let pred = table.backpointers[i * table.slides + col];
+        if pred == PREDECESSOR_NONE || pred > col {
+            return Err(SlideSpeakError::InvalidInput(
+                "corrupt DP backpointer chain".to_string(),
+            ));
+        }
+        col = pred;
+        path[i - 1] = col;
+    }
+    Ok((path, best_cost))
+}
+
+/// Detect cues whose greedy highest-similarity slide moves backward relative to prior cues.
+pub fn detect_backward_cues(sim_matrix: &[Vec<f64>], min_similarity: f64) -> Vec<usize> {
+    let mut backward = Vec::new();
+    let mut prev_peak: Option<usize> = None;
+    for (i, row) in sim_matrix.iter().enumerate() {
+        let mut best_j = 0usize;
+        let mut best_sim = f64::NEG_INFINITY;
+        for (j, &sim) in row.iter().enumerate() {
+            if sim > best_sim {
+                best_sim = sim;
+                best_j = j;
+            }
+        }
+        if best_sim >= min_similarity {
+            if let Some(prev) = prev_peak {
+                if best_j < prev {
+                    backward.push(i);
+                }
+            }
+            prev_peak = Some(best_j);
+        }
+    }
+    backward
+}
+
+/// Align a validated similarity matrix using exact unrestricted asymmetric DTW.
+pub fn align_matrix(
+    sim_matrix: &[Vec<f64>],
+    policy: &Policy,
+) -> Result<AlignmentResult, SlideSpeakError> {
+    let table = compute_exact_dp_table(sim_matrix, policy)?;
+    let (path, total_cost) = traceback(&table)?;
+    let backward_cues = detect_backward_cues(sim_matrix, policy.min_similarity);
+    let assignments = path
+        .into_iter()
+        .enumerate()
+        .map(|(cue_index, page_index)| {
+            let similarity = sim_matrix[cue_index][page_index];
+            Alignment {
+                cue_index,
+                page_index,
+                similarity,
+                resolved: similarity >= policy.min_similarity,
+            }
+        })
+        .collect();
+    Ok(AlignmentResult {
+        assignments,
+        total_cost,
+        used_unrestricted_fallback: false,
+        backward_navigation: !backward_cues.is_empty(),
+        backward_cues,
+    })
+}
+
+/// Build the full similarity matrix from slides and cues.
+pub fn build_similarity_matrix(
+    slides: &[Slide],
+    cues: &[Cue],
+    policy: &Policy,
+) -> Result<Vec<Vec<f64>>, SlideSpeakError> {
+    policy.validate()?;
+    validate_cues(cues, &policy.limits)?;
+    let index = TfIdfIndex::fit(slides, &policy.limits)?;
+    policy
+        .limits
+        .check_dp_dimensions(cues.len(), index.num_slides())?;
+
+    // Reject embedding mismatches across slides and cues up front.
+    let mut emb_meta: Option<(&str, usize)> = slides.iter().find_map(|s| {
+        s.embedding
+            .as_ref()
+            .map(|e| (e.model_id.as_str(), e.values.len()))
+    });
+    for cue in cues {
+        if let Some(ref emb) = cue.embedding {
+            emb_meta = Some(crate::domain::validate_embedding(
+                emb,
+                emb_meta,
+                &policy.limits,
+            )?);
+        }
+    }
+
+    let mut matrix = Vec::with_capacity(cues.len());
+    for cue in cues {
+        let feat = index.transform_cue(cue, &policy.limits)?;
+        matrix.push(hybrid_similarity_row(&feat, &index, policy.alpha)?);
+    }
+    Ok(matrix)
+}
+
+/// End-to-end alignment of slides and transcript cues under `policy`.
+pub fn align_deck(
+    slides: &[Slide],
+    cues: &[Cue],
+    policy: &Policy,
+) -> Result<AlignmentResult, SlideSpeakError> {
+    let sim_matrix = build_similarity_matrix(slides, cues, policy)?;
+    align_matrix(&sim_matrix, policy)
 }
