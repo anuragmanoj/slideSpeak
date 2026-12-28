@@ -115,6 +115,25 @@ fn wrap_newline_flood() {
             ..
         })
     ));
+
+    // Exhausted max_lines rejects before allocating subsequent lines.
+    assert_eq!(
+        wrap_text_lines_bounded("hello", 100.0, 9.0, 1024, 0),
+        Err(SlideSpeakError::LimitExceeded {
+            kind: "wrap_lines",
+            limit: 0,
+            actual: 1,
+        })
+    );
+    let oversized_second = format!("ok\n{}", "a".repeat(200_000));
+    assert_eq!(
+        wrap_text_lines_bounded(&oversized_second, 100.0, 9.0, 300_000, 1),
+        Err(SlideSpeakError::LimitExceeded {
+            kind: "wrap_lines",
+            limit: 1,
+            actual: 2,
+        })
+    );
 }
 
 #[test]

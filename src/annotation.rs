@@ -46,11 +46,7 @@ pub const DEFAULT_MAX_WRAP_BYTES: usize = 16 * 1024 * 1024;
 /// Default upper bound on output lines emitted by `wrap_text_lines`.
 pub const DEFAULT_MAX_WRAP_LINES: usize = 65_536;
 
-fn push_wrapped_line(
-    out: &mut Vec<String>,
-    line: String,
-    max_lines: usize,
-) -> Result<(), SlideSpeakError> {
+fn ensure_line_capacity(out: &[String], max_lines: usize) -> Result<(), SlideSpeakError> {
     if out.len() >= max_lines {
         return Err(SlideSpeakError::LimitExceeded {
             kind: "wrap_lines",
@@ -58,6 +54,15 @@ fn push_wrapped_line(
             actual: out.len() + 1,
         });
     }
+    Ok(())
+}
+
+fn push_wrapped_line(
+    out: &mut Vec<String>,
+    line: String,
+    max_lines: usize,
+) -> Result<(), SlideSpeakError> {
+    ensure_line_capacity(out, max_lines)?;
     out.push(line);
     Ok(())
 }
@@ -90,6 +95,7 @@ pub fn wrap_text_lines_bounded(
     let space_w = helvetica_char_width_em(' ') * font_size_pt;
     let mut out = Vec::new();
     for raw_line in text.split('\n') {
+        ensure_line_capacity(&out, max_lines)?;
         let trimmed = raw_line.strip_suffix('\r').unwrap_or(raw_line).trim();
         if trimmed.is_empty() {
             push_wrapped_line(&mut out, String::new(), max_lines)?;
@@ -112,6 +118,7 @@ pub fn wrap_text_lines_bounded(
                 continue;
             } else {
                 push_wrapped_line(&mut out, std::mem::take(&mut current), max_lines)?;
+                ensure_line_capacity(&out, max_lines)?;
                 if word_w <= max_width_pt {
                     current.push_str(word);
                     current_w = word_w;
@@ -131,6 +138,7 @@ pub fn wrap_text_lines_bounded(
                 }
                 if !chunk.is_empty() && chunk_w + ch_w > max_width_pt {
                     push_wrapped_line(&mut out, std::mem::take(&mut chunk), max_lines)?;
+                    ensure_line_capacity(&out, max_lines)?;
                     chunk_w = 0.0;
                 }
                 chunk.push(ch);
@@ -338,14 +346,14 @@ pub fn build_notes(
         let mut combined_chars = 0usize;
         for (pos, &cue_idx) in cue_indices.iter().enumerate() {
             let cue = &cues[cue_idx];
-            let entry = format!(
-                "[{} - {}] {}",
+            let prefix = format!(
+                "[{} - {}] ",
                 format_timestamp_ms(cue.start_ms),
-                format_timestamp_ms(cue.end_ms),
-                cue.text
+                format_timestamp_ms(cue.end_ms)
             );
             let sep_chars = usize::from(pos > 0);
-            let next_chars = combined_chars + sep_chars + entry.chars().count();
+            let next_chars =
+                combined_chars + sep_chars + prefix.chars().count() + cue.text.chars().count();
             if next_chars > max_note_chars {
                 return Err(SlideSpeakError::LimitExceeded {
                     kind: "note_chars",
@@ -356,7 +364,8 @@ pub fn build_notes(
             if pos > 0 {
                 combined.push('\n');
             }
-            combined.push_str(&entry);
+            combined.push_str(&prefix);
+            combined.push_str(&cue.text);
             combined_chars = next_chars;
         }
 
