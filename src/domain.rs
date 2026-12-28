@@ -17,6 +17,8 @@ impl Rect {
             || !self.height.is_finite()
             || self.width <= 0.0
             || self.height <= 0.0
+            || !(self.x + self.width).is_finite()
+            || !(self.y + self.height).is_finite()
         {
             return Err(SlideSpeakError::InvalidDimensions {
                 page,

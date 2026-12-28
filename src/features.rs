@@ -3,37 +3,51 @@ use std::collections::BTreeMap;
 use crate::domain::{validate_deck, validate_embedding, Cue, Features, Slide, SlideSpeakError};
 use crate::policy::Limits;
 
-/// Tokenize text by lowercasing Unicode characters and splitting on non-alphanumeric boundaries.
-pub fn tokenize(text: &str, max_tokens: usize) -> Result<Vec<String>, SlideSpeakError> {
+/// Default maximum UTF-8 byte length permitted for a single normalized token.
+pub const DEFAULT_MAX_TOKEN_BYTES: usize = 16 * 1024;
+
+/// Tokenize text by lowercasing Unicode characters and splitting on non-alphanumeric boundaries,
+/// enforcing both token count and per-token byte limits before allocation.
+pub fn tokenize_bounded(
+    text: &str,
+    max_tokens: usize,
+    max_token_bytes: usize,
+) -> Result<Vec<String>, SlideSpeakError> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     for ch in text.chars() {
         if ch.is_alphanumeric() {
-            for lower in ch.to_lowercase() {
-                current.push(lower);
-            }
-        } else if !current.is_empty() {
-            if tokens.len() >= max_tokens {
+            if current.is_empty() && tokens.len() >= max_tokens {
                 return Err(SlideSpeakError::LimitExceeded {
                     kind: "tokens_per_item",
                     limit: max_tokens,
                     actual: tokens.len() + 1,
                 });
             }
+            for lower in ch.to_lowercase() {
+                let next_len = current.len() + lower.len_utf8();
+                if next_len > max_token_bytes {
+                    return Err(SlideSpeakError::LimitExceeded {
+                        kind: "token_bytes",
+                        limit: max_token_bytes,
+                        actual: next_len,
+                    });
+                }
+                current.push(lower);
+            }
+        } else if !current.is_empty() {
             tokens.push(std::mem::take(&mut current));
         }
     }
     if !current.is_empty() {
-        if tokens.len() >= max_tokens {
-            return Err(SlideSpeakError::LimitExceeded {
-                kind: "tokens_per_item",
-                limit: max_tokens,
-                actual: tokens.len() + 1,
-            });
-        }
         tokens.push(current);
     }
     Ok(tokens)
+}
+
+/// Tokenize text by lowercasing Unicode characters and splitting on non-alphanumeric boundaries.
+pub fn tokenize(text: &str, max_tokens: usize) -> Result<Vec<String>, SlideSpeakError> {
+    tokenize_bounded(text, max_tokens, DEFAULT_MAX_TOKEN_BYTES)
 }
 
 /// Deterministic slide-fitted TF-IDF index with sorted sparse vectors and posting lists.

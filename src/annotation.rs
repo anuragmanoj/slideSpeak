@@ -40,11 +40,40 @@ pub fn format_timestamp_ms(ms: u64) -> String {
     }
 }
 
-/// Deterministically wrap text to fit strictly within `max_width_pt`.
-pub fn wrap_text_lines(
+/// Default upper bound on input bytes accepted by `wrap_text_lines`.
+pub const DEFAULT_MAX_WRAP_BYTES: usize = 16 * 1024 * 1024;
+
+/// Default upper bound on output lines emitted by `wrap_text_lines`.
+pub const DEFAULT_MAX_WRAP_LINES: usize = 65_536;
+
+fn ensure_line_capacity(out: &[String], max_lines: usize) -> Result<(), SlideSpeakError> {
+    if out.len() >= max_lines {
+        return Err(SlideSpeakError::LimitExceeded {
+            kind: "wrap_lines",
+            limit: max_lines,
+            actual: out.len() + 1,
+        });
+    }
+    Ok(())
+}
+
+fn push_wrapped_line(
+    out: &mut Vec<String>,
+    line: String,
+    max_lines: usize,
+) -> Result<(), SlideSpeakError> {
+    ensure_line_capacity(out, max_lines)?;
+    out.push(line);
+    Ok(())
+}
+
+/// Deterministically wrap text to fit strictly within `max_width_pt` under explicit bounds.
+pub fn wrap_text_lines_bounded(
     text: &str,
     max_width_pt: f64,
     font_size_pt: f64,
+    max_input_bytes: usize,
+    max_lines: usize,
 ) -> Result<Vec<String>, SlideSpeakError> {
     if !max_width_pt.is_finite()
         || !font_size_pt.is_finite()
@@ -55,54 +84,89 @@ pub fn wrap_text_lines(
             "wrap width and font size must be finite and positive".to_string(),
         ));
     }
+    if text.len() > max_input_bytes {
+        return Err(SlideSpeakError::LimitExceeded {
+            kind: "wrap_input_bytes",
+            limit: max_input_bytes,
+            actual: text.len(),
+        });
+    }
 
+    let space_w = helvetica_char_width_em(' ') * font_size_pt;
     let mut out = Vec::new();
-    for raw_line in text.replace("\r\n", "\n").split('\n') {
-        let trimmed = raw_line.trim();
+    for raw_line in text.split('\n') {
+        ensure_line_capacity(&out, max_lines)?;
+        let trimmed = raw_line.strip_suffix('\r').unwrap_or(raw_line).trim();
         if trimmed.is_empty() {
-            out.push(String::new());
+            push_wrapped_line(&mut out, String::new(), max_lines)?;
             continue;
         }
         let mut current = String::new();
+        let mut current_w = 0.0f64;
         for word in trimmed.split_whitespace() {
-            let candidate = if current.is_empty() {
-                word.to_string()
-            } else {
-                format!("{current} {word}")
-            };
-            if measure_text_pt(&candidate, font_size_pt) <= max_width_pt {
-                current = candidate;
-                continue;
-            }
-            if !current.is_empty() {
-                out.push(std::mem::take(&mut current));
-            }
-            if measure_text_pt(word, font_size_pt) <= max_width_pt {
-                current = word.to_string();
-            } else {
-                // Hard-split overlong tokens so no line overflows the margin.
-                let mut chunk = String::new();
-                for ch in word.chars() {
-                    if helvetica_char_width_em(ch) * font_size_pt > max_width_pt {
-                        return Err(SlideSpeakError::InvalidInput(
-                            "single glyph exceeds note margin width".to_string(),
-                        ));
-                    }
-                    let mut test = chunk.clone();
-                    test.push(ch);
-                    if !chunk.is_empty() && measure_text_pt(&test, font_size_pt) > max_width_pt {
-                        out.push(std::mem::take(&mut chunk));
-                    }
-                    chunk.push(ch);
+            let word_w = measure_text_pt(word, font_size_pt);
+            if current.is_empty() {
+                if word_w <= max_width_pt {
+                    current.push_str(word);
+                    current_w = word_w;
+                    continue;
                 }
-                current = chunk;
+            } else if current_w + space_w + word_w <= max_width_pt {
+                current.push(' ');
+                current.push_str(word);
+                current_w += space_w + word_w;
+                continue;
+            } else {
+                push_wrapped_line(&mut out, std::mem::take(&mut current), max_lines)?;
+                ensure_line_capacity(&out, max_lines)?;
+                if word_w <= max_width_pt {
+                    current.push_str(word);
+                    current_w = word_w;
+                    continue;
+                }
             }
+
+            // Hard-split overlong tokens incrementally in O(|word|) time.
+            let mut chunk = String::new();
+            let mut chunk_w = 0.0f64;
+            for ch in word.chars() {
+                let ch_w = helvetica_char_width_em(ch) * font_size_pt;
+                if !ch_w.is_finite() || ch_w > max_width_pt {
+                    return Err(SlideSpeakError::InvalidInput(
+                        "single glyph exceeds note margin width".to_string(),
+                    ));
+                }
+                if !chunk.is_empty() && chunk_w + ch_w > max_width_pt {
+                    push_wrapped_line(&mut out, std::mem::take(&mut chunk), max_lines)?;
+                    ensure_line_capacity(&out, max_lines)?;
+                    chunk_w = 0.0;
+                }
+                chunk.push(ch);
+                chunk_w += ch_w;
+            }
+            current = chunk;
+            current_w = chunk_w;
         }
         if !current.is_empty() {
-            out.push(current);
+            push_wrapped_line(&mut out, current, max_lines)?;
         }
     }
     Ok(out)
+}
+
+/// Deterministically wrap text to fit strictly within `max_width_pt`.
+pub fn wrap_text_lines(
+    text: &str,
+    max_width_pt: f64,
+    font_size_pt: f64,
+) -> Result<Vec<String>, SlideSpeakError> {
+    wrap_text_lines_bounded(
+        text,
+        max_width_pt,
+        font_size_pt,
+        DEFAULT_MAX_WRAP_BYTES,
+        DEFAULT_MAX_WRAP_LINES,
+    )
 }
 
 /// Geometry describing extended canvas dimensions and slide/note placement rectangles.
@@ -206,6 +270,15 @@ pub fn compute_page_layout(
         }
     };
 
+    if !cw.is_finite() || !ch.is_finite() {
+        return Err(SlideSpeakError::InvalidDimensions {
+            page: slide.page,
+            width: cw,
+            height: ch,
+        });
+    }
+    slide_rect.validate(slide.page)?;
+
     let note_rect = Rect {
         x: raw_note.x + padding_pt,
         y: raw_note.y + padding_pt,
@@ -270,25 +343,30 @@ pub fn build_notes(
             .unwrap_or(start_ms);
 
         let mut combined = String::new();
+        let mut combined_chars = 0usize;
         for (pos, &cue_idx) in cue_indices.iter().enumerate() {
+            let cue = &cues[cue_idx];
+            let prefix = format!(
+                "[{} - {}] ",
+                format_timestamp_ms(cue.start_ms),
+                format_timestamp_ms(cue.end_ms)
+            );
+            let sep_chars = usize::from(pos > 0);
+            let next_chars =
+                combined_chars + sep_chars + prefix.chars().count() + cue.text.chars().count();
+            if next_chars > max_note_chars {
+                return Err(SlideSpeakError::LimitExceeded {
+                    kind: "note_chars",
+                    limit: max_note_chars,
+                    actual: next_chars,
+                });
+            }
             if pos > 0 {
                 combined.push('\n');
             }
-            let cue = &cues[cue_idx];
-            let entry = format!(
-                "[{} - {}] {}",
-                format_timestamp_ms(cue.start_ms),
-                format_timestamp_ms(cue.end_ms),
-                cue.text
-            );
-            combined.push_str(&entry);
-        }
-        if combined.chars().count() > max_note_chars {
-            return Err(SlideSpeakError::LimitExceeded {
-                kind: "note_chars",
-                limit: max_note_chars,
-                actual: combined.chars().count(),
-            });
+            combined.push_str(&prefix);
+            combined.push_str(&cue.text);
+            combined_chars = next_chars;
         }
 
         let wrapped = wrap_text_lines(&combined, layout.note_rect.width, font_size_pt)?;

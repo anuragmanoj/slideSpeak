@@ -15,13 +15,14 @@ pub use alignment::{
 };
 pub use annotation::{
     build_notes, compute_page_layout, count_annotation_overflow, format_timestamp_ms,
-    helvetica_char_width_em, measure_text_pt, wrap_text_lines, PageLayout,
+    helvetica_char_width_em, measure_text_pt, wrap_text_lines, wrap_text_lines_bounded, PageLayout,
+    DEFAULT_MAX_WRAP_BYTES, DEFAULT_MAX_WRAP_LINES,
 };
 pub use domain::{
     validate_cues, validate_deck, validate_embedding, Alignment, AlignmentResult, Cue, Embedding,
     Features, Note, Rect, Slide, SlideSpeakError,
 };
-pub use features::{tokenize, TfIdfIndex};
+pub use features::{tokenize, tokenize_bounded, TfIdfIndex, DEFAULT_MAX_TOKEN_BYTES};
 pub use pdf::{
     atomic_write_bytes, ensure_distinct_output, inspect_pdf_bytes, render_annotated_pdf,
     PdfInspection,

@@ -226,6 +226,11 @@ pub fn render_annotated_pdf(
     if slides.is_empty() {
         return Err(SlideSpeakError::EmptyDeck);
     }
+    if !font_size_pt.is_finite() || font_size_pt <= 0.0 {
+        return Err(SlideSpeakError::InvalidInput(
+            "font_size_pt must be finite and positive".to_string(),
+        ));
+    }
     let line_height = font_size_pt * 1.25;
     let mut pages_spec: Vec<(f64, f64, String)> = Vec::new();
 
