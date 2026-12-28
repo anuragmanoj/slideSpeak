@@ -50,12 +50,33 @@ fn parse_flags(
     let mut map = BTreeMap::new();
     let mut i = 0usize;
     while i < args.len() {
-        let key = &args[i];
-        if !key.starts_with("--") {
+        let arg = &args[i];
+        if !arg.starts_with("--") {
             return Err(SlideSpeakError::InvalidInput(format!(
-                "unexpected positional argument: {key}"
+                "unexpected positional argument: {arg}"
             )));
         }
+        if let Some((key, val)) = arg.split_once('=') {
+            if !allowed.contains(&key) {
+                return Err(SlideSpeakError::InvalidInput(format!(
+                    "unknown flag for subcommand: {key}"
+                )));
+            }
+            if map.contains_key(key) {
+                return Err(SlideSpeakError::InvalidInput(format!(
+                    "duplicate flag: {key}"
+                )));
+            }
+            if val.is_empty() {
+                return Err(SlideSpeakError::InvalidInput(format!(
+                    "missing value for flag {key}"
+                )));
+            }
+            map.insert(key.to_string(), val.to_string());
+            i += 1;
+            continue;
+        }
+        let key = arg;
         if !allowed.contains(&key.as_str()) {
             return Err(SlideSpeakError::InvalidInput(format!(
                 "unknown flag for subcommand: {key}"
@@ -69,6 +90,11 @@ fn parse_flags(
         let val = args.get(i + 1).ok_or_else(|| {
             SlideSpeakError::InvalidInput(format!("missing value for flag {key}"))
         })?;
+        if allowed.contains(&val.as_str()) {
+            return Err(SlideSpeakError::InvalidInput(format!(
+                "missing value for flag {key}"
+            )));
+        }
         map.insert(key.clone(), val.clone());
         i += 2;
     }
